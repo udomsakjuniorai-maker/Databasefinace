@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>แอปบันทึกรายรับ-รายจ่ายสำนักงาน</title>
+    <!-- โหลด Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- โหลดฟอนต์ Inter/Sarabun -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- โหลด html2canvas สำหรับ Export JPG -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        body {
+            font-family: 'Sarabun', 'Inter', sans-serif;
+        }
+
+        /* --- Print Styles --- */
+        @media print {
+            /* ซ่อนองค์ประกอบที่ไม่ต้องการพิมพ์ */
+            body > div > h1,
+            #month-filter-container,
+            #summary,
+            #transaction-form,
+            #password-modal,
+            #export-buttons,
+            #app-id-container {
+                display: none !important;
+            }
+            /* ซ่อนคอลัมน์ "จัดการ" และปุ่มลบ */
+            th:last-child,
+            td:last-child,
+            .delete-btn {
+                display: none !important;
+            }
+            
+            /* ตั้งค่าหน้ากระดาษเป็น A4 แนวนอน */
+            @page {
+                size: A4 landscape;
+                margin: 1cm;
+            }
+            
+            /* ปรับแต่งการแสดงผลสำหรับพิมพ์ */
+            body { padding: 0; margin: 0; background-color: #ffffff; }
+            .max-w-7xl { max-width: 100% !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; }
+            .bg-white { box-shadow: none !important; border: none !important; }
+            tr, td, th { 
+                color: #000000 !important; 
+                background-color: #ffffff !important; 
+                -webkit-print-color-adjust: exact; /* บังคับให้พิมพ์สีพื้นหลัง */
+                color-adjust: exact;
+            }
+            table { width: 100%; border-collapse: collapse !important; display: table !important; }
+            thead { display: table-header-group !important; }
+            tbody { display: table-row-group !important; }
+            tr { page-break-inside: avoid !important; display: table-row !important; }
+            th, td { border: 1px solid #ddd !important; padding: 8px !important; }
+            h2.text-xl { margin-top: 1cm; margin-bottom: 0.5cm; }
+        }
+
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen p-4 md:p-8">
+    <div class="max-w-7xl mx-auto">
+        
+        <h1 id="main-title" class="text-3xl font-bold text-center text-blue-700 mb-6">
+            บันทึกรายรับ-รายจ่ายสำนักงาน
+        </h1>
+
+        <!-- ตัวเลือกเดือน -->
+        <div id="month-filter-container" class="mb-6 max-w-xs mx-auto">
+            <label for="month-filter" class="block text-sm font-medium text-gray-700 mb-1 text-center">เลือกเดือน</label>
+            <input type="month" id="month-filter" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500">
+        </div>
+
+        <!-- สรุปยอด -->
+        <h2 class="text-xl font-semibold mb-4 text-gray-800">สรุปยอด (ประจำเดือน)</h2>
+        <div id="summary" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+            <div class="bg-white p-5 rounded-lg shadow-md text-center">
+                <h3 class="text-sm font-medium text-gray-500 uppercase tracking-wider">รายรับทั้งหมด</h3>
+                <p id="total-income" class="mt-1 text-3xl font-semibold text-green-600">฿0.00</p>
+            </div>
+            <div class="bg-white p-5 rounded-lg shadow-md text-center">
+                <h3 class="text-sm font-medium text-gray-500 uppercase tracking-wider">รายจ่ายทั้งหมด</h3>
+                <p id="total-expense" class="mt-1 text-3xl font-semibold text-red-600">฿0.00</p>
+            </div>
+            <div class="bg-white p-5 rounded-lg shadow-md text-center">
+                <h3 class="text-sm font-medium text-gray-500 uppercase tracking-wider">ยอดคงเหลือ</h3>
+                <p id="current-balance" class="mt-1 text-3xl font-semibold text-blue-700">฿0.00</p>
+            </div>
+        </div>
+
+        <!-- ปุ่ม Export -->
+        <div id="export-buttons" class="flex flex-col sm:flex-row gap-4 justify-end mb-4">
+             <button id="export-csv-btn" class="inline-flex justify-center py-2 px-5 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-colors">
+                ส่งออกเป็น Excel (.csv)
+            </button>
+            <button id="export-pdf-btn" class="inline-flex justify-center py-2 px-5 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-red-600 hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500 transition-colors">
+                พิมพ์ / ส่งออกเป็น PDF
+            </button>
+            <button id="export-jpg-btn" class="inline-flex justify-center py-2 px-5 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors">
+                ส่งออกเป็น JPG
+           </button>
+        </div>
+
+        <!-- ตารางประวัติรายการ -->
+        <div id="table-container" class="bg-white rounded-lg shadow-md overflow-hidden mb-8">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">วันที่</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">รายการ</th>
+                            <th scope="col" class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">รายรับ</th>
+                            <th scope="col" class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">รายจ่าย</th>
+                            <th scope="col" class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">คงเหลือ</th>
+                            <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">หมายเหตุ</th>
+                            <th scope="col" class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody id="transaction-table-body" class="bg-white divide-y divide-gray-200">
+                        <!-- รายการจะถูกเพิ่มที่นี่โดย JavaScript -->
+                        <tr>
+                            <td colspan="7" class="px-6 py-12 text-center text-gray-500">
+                                <div id="loading-spinner" class="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500 mx-auto"></div>
+                                <span id="loading-text">กำลังเชื่อมต่อฐานข้อมูล...</span>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ฟอร์มเพิ่มรายการ (ย้ายมาไว้ล่าง) -->
+        <form id="transaction-form" class="bg-white p-6 rounded-lg shadow-md mb-8">
+            <h2 class="text-xl font-semibold mb-4 text-gray-800">เพิ่มรายการใหม่</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label for="date" class="block text-sm font-medium text-gray-700">วันที่</label>
+                    <input type="date" id="date" name="date" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500" required>
+                </div>
+                <div class="md:col-span-2">
+                    <label for="description" class="block text-sm font-medium text-gray-700">รายการ</label>
+                    <input type="text" id="description" name="description" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500" placeholder="เช่น ยอดยกมาจากเดือนก่อน, ค่ากาแฟ, ฯ-ฯ" required>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700">ประเภท</label>
+                    <div class="mt-2 flex space-x-4">
+                        <label class="flex items-center">
+                            <input type="radio" id="type-expense" name="type" value="expense" class="focus:ring-red-500 h-4 w-4 text-red-600 border-gray-300" checked>
+                            <span class="ml-2 text-sm font-medium text-red-700">รายจ่าย</span>
+                        </label>
+                        <label class="flex items-center">
+                            <input type="radio" id="type-income" name="type" value="income" class="focus:ring-green-500 h-4 w-4 text-green-600 border-gray-300">
+                            <span class="ml-2 text-sm font-medium text-green-700">รายรับ</span>
+                        </label>
+                    </div>
+                </div>
+                <div>
+                    <label for="amount" class="block text-sm font-medium text-gray-700">จำนวนเงิน (บาท)</label>
+                    <input type="number" id="amount" name="amount" min="0.01" step="0.01" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500" placeholder="0.00" required>
+                </div>
+                <div>
+                    <label for="notes" class="block text-sm font-medium text-gray-700">หมายเหตุ</label>
+                    <input type="text" id="notes" name="notes" class="mt-1 block w-full p-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500" placeholder="ไม่บังคับ">
+                </div>
+            </div>
+            <div class="mt-6 text-right">
+                <button type="submit" class="inline-flex justify-center py-2 px-6 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 transition-colors">
+                    เพิ่มรายการ
+                </button>
+            </div>
+        </form>
+
+        <!-- App ID (ย้ายมาไว้ล่าง) -->
+        <div id="app-id-container" class="bg-blue-50 border border-blue-200 text-blue-800 p-4 rounded-lg text-sm text-center">
+            <strong>App ID สำหรับแชร์ให้ทีม:</strong>
+            <span id="app-id-display" class="font-mono bg-blue-100 p-1 rounded">กำลังโหลด...</span>
+        </div>
+
+    </div>
+
+    <!-- Password Modal -->
+    <div id="password-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+        <div class="bg-white p-6 rounded-lg shadow-xl w-full max-w-sm">
+            <h2 class="text-lg font-semibold mb-4">ยืนยันการทำรายการ</h2>
+            <p class="text-sm text-gray-700 mb-4">กรุณาป้อนรหัสผ่านเพื่อดำเนินการต่อ:</p>
+            <input type="password" id="password-input" class="w-full p-2 border border-gray-300 rounded-md shadow-sm mb-2" placeholder="รหัสผ่าน">
+            <p id="password-error" class="text-red-500 text-sm mb-4"></p>
+            <div class="flex justify-end space-x-3">
+                <button id="password-cancel-btn" class="py-2 px-4 bg-gray-300 hover:bg-gray-400 text-gray-800 rounded-md transition-colors">
+                    ยกเลิก
+                </button>
+                <button id="password-submit-btn" class="py-2 px-4 bg-blue-600 hover:bg-blue-700 text-white rounded-md transition-colors">
+                    ยืนยัน
+                </button>
+            </div>
+        </div>
+    </div>
+    <!-- End Password Modal -->
+
+    <!-- *** Firebase SDK *** -->
+    <script type="module">
+        // Import Firebase modules
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, 
+            signInAnonymously, 
+            signInWithCustomToken, 
+            onAuthStateChanged 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            doc, 
+            addDoc, 
+            deleteDoc, 
+            onSnapshot, 
+            collection, 
+            query,
+            getDocs,
+            writeBatch,
+            setLogLevel
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Firebase Config (Global Variables) ---
+        
+        // *** Config ที่คุณให้มาล่าสุด ***
+        const firebaseConfig = {
+          apiKey: "AIzaSyAWP34WyXVskxY24Zfn5_H9qTqQNYphUeQ",
+          authDomain: "webappdatabasefinace.firebaseapp.com",
+          projectId: "webappdatabasefinace",
+          storageBucket: "webappdatabasefinace.firebasestorage.app",
+          messagingSenderId: "110168966518",
+          appId: "1:110168966518:web:379b142721e79c4fd2e657", // appId ล่าสุด
+          measurementId: "G-PKJ7HEN09E" // measurementId ล่าสุด
+        };
+            
+        // *** 2. YOUR UNIQUE APP ID ***
+        // (This ID is used to separate data in the database. 
+        // Anyone using this HTML must have the *same* appId to see the same data.)
+        const appId = 'webappdatabasefinace-ledger'; // ใช้ ID ที่อิงจากโปรเจกต์ของคุณ
+
+        // Firebase services
+        let app, db, auth, userId;
+        
+        // --- Global State ---
+        let allTransactions = []; // Store all transactions from Firestore
+        let selectedMonth = ''; // Store the selected month (YYYY-MM)
+        let pendingAction = null; // Store pending action for password modal
+        let currentRenderedData = []; // Store filtered data for export
+        const CORRECT_PASSWORD = "0888"; // รหัสผ่าน (ควรเปลี่ยนในอนาคต)
+        let unsubscribeFromFirestore = null; // To stop the listener if needed
+
+        // --- UI Elements ---
+        const form = document.getElementById('transaction-form');
+        const tableBody = document.getElementById('transaction-table-body');
+        const totalIncomeEl = document.getElementById('total-income');
+        const totalExpenseEl = document.getElementById('total-expense');
+        const currentBalanceEl = document.getElementById('current-balance');
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const loadingText = document.getElementById('loading-text');
+        const exportCsvBtn = document.getElementById('export-csv-btn');
+        const exportPdfBtn = document.getElementById('export-pdf-btn');
+        const exportJpgBtn = document.getElementById('export-jpg-btn');
+        const mainTitleEl = document.getElementById('main-title');
+        const monthFilterEl = document.getElementById('month-filter');
+        const appIdDisplay = document.getElementById('app-id-display');
+        
+        // Modal UI Elements
+        const passwordModal = document.getElementById('password-modal');
+        const passwordInput = document.getElementById('password-input');
+        const passwordSubmitBtn = document.getElementById('password-submit-btn');
+        const passwordCancelBtn = document.getElementById('password-cancel-btn');
+        const passwordError = document.getElementById('password-error');
+
+        /**
+         * Helper Function: Get Firestore Collection Reference
+         * Creates a standardized path for storing data
+         */
+        function getAppCollection() {
+            // Store data in a user-specific private path
+            // path: /artifacts/{appId}/users/{userId}/transactions
+            return collection(db, 'artifacts', appId, 'users', userId, 'transactions');
+        }
+
+        /**
+         * Helper Function: Format Currency
+         */
+        function formatCurrency(value) {
+            if (typeof value !== 'number') { value = 0; }
+            return new Intl.NumberFormat('th-TH', { 
+                style: 'currency', 
+                currency: 'THB',
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            }).format(value);
+        }
+
+        /**
+         * Helper Function: Format Date
+         */
+        function formatThaiDate(dateString) {
+            if (!dateString) return 'N/A';
+            try {
+                // Handle "YYYY-MM-DD" by ensuring it's treated as local time
+                if (dateString.length === 10) { 
+                    dateString += 'T00:00:00'; 
+                }
+                const dateObj = new Date(dateString);
+                
+                // Format to "DD-MMM-YY" (e.g., "15-พ.ย.-68")
+                const thaiDate = dateObj.toLocaleDateString('th-TH', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: '2-digit',
+                    calendar: 'buddhist', // 2568
+                    timeZone: 'Asia/Bangkok' // Force Bangkok time
+                });
+                // Clean up format (e.g., "15 พ.ย. 68" -> "15-พ.ย.-68")
+                return thaiDate.replace(/ /g, '-').replace('.-', '-');
+            } catch (error) {
+                console.error("Error formatting date:", dateString, error);
+                return dateString;
+            }
+        }
+
+        /**
+         * Renders the list of transactions based on filtered data
+         */
+        function renderTransactions(transactions) {
+            tableBody.innerHTML = '';
+            currentRenderedData = []; // Clear data for export
+
+            // Sort transactions by date (ascending)
+            const sortedTransactions = transactions.sort((a, b) => {
+                const dateA = a.date ? new Date(a.date) : new Date(0);
+                const dateB = b.date ? new Date(b.date) : new Date(0);
+                return dateA - dateB;
+            });
+
+            let totalIncome = 0;
+            let totalExpense = 0;
+            let runningBalance = 0; // Balance starts from 0 *for the month*
+
+            if (sortedTransactions.length === 0) {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td colspan="7" class="px-6 py-12 text-center text-gray-500">ไม่มีรายการในเดือนที่เลือก</td>`;
+                tableBody.appendChild(tr);
+            }
+
+            sortedTransactions.forEach(tx => {
+                const amount = (typeof tx.amount === 'number' && !isNaN(tx.amount)) ? tx.amount : 0;
+                
+                let income = 0;
+                let expense = 0;
+
+                if (tx.type === 'income') {
+                    income = amount;
+                    totalIncome += amount;
+                    runningBalance += amount;
+                } else {
+                    expense = amount;
+                    totalExpense += amount;
+                    runningBalance -= amount;
+                }
+
+                // Data for export
+                currentRenderedData.push({
+                    date: formatThaiDate(tx.date),
+                    description: tx.description || 'N/A',
+                    income: income,
+                    expense: expense,
+                    balance: runningBalance,
+                    notes: tx.notes || ''
+                });
+
+                // Data for table UI
+                const tr = document.createElement('tr');
+                // สลับสีพื้นหลังแถว
+                tr.classList.add(tx.type === 'income' ? 'bg-green-50' : 'bg-red-50');
+                
+                tr.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${formatThaiDate(tx.date)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700 font-medium">${tx.description || 'N/A'}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-green-600 text-right">${formatCurrency(income)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-red-600 text-right">${formatCurrency(expense)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 font-bold text-right">${formatCurrency(runningBalance)}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${tx.notes || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-center text-sm font-medium">
+                        <button data-id="${tx.id}" class="delete-btn text-red-500 hover:text-red-700">ลบ</button>
+                    </td>
+                `;
+                tableBody.appendChild(tr);
+            });
+
+            // Update summary cards
+            totalIncomeEl.textContent = formatCurrency(totalIncome);
+            totalExpenseEl.textContent = formatCurrency(totalExpense);
+            currentBalanceEl.textContent = formatCurrency(runningBalance);
+        }
+
+        /**
+         * Filters allTransactions by selectedMonth and renders
+         */
+        function filterAndRenderTransactions() {
+            if (!selectedMonth) {
+                renderTransactions([]); // Render empty if no month selected
+                return;
+            }
+            // Filter by "YYYY-MM"
+            const filtered = allTransactions.filter(tx => {
+                return tx.date && tx.date.startsWith(selectedMonth);
+            });
+            
+            // Hide loading indicators
+            loadingSpinner.style.display = 'none';
+            loadingText.style.display = 'none';
+
+            renderTransactions(filtered);
+        }
+
+        /**
+         * Updates the main H1 title based on selected month
+         */
+        function updateMainTitle() {
+            if (!selectedMonth) {
+                mainTitleEl.textContent = 'บันทึกรายรับ-รายจ่ายสำนักงาน';
+                return;
+            }
+            try {
+                // สร้าง Date object จาก "YYYY-MM"
+                const [year, month] = selectedMonth.split('-');
+                const dateObj = new Date(parseInt(year), parseInt(month) - 1, 1);
+                // Format เป็น "เดือน ปี (พ.ศ.)"
+                const thaiDate = dateObj.toLocaleDateString('th-TH', {
+                    month: 'long',
+                    year: 'numeric',
+                    calendar: 'buddhist',
+                    timeZone: 'Asia/Bangkok'
+                });
+                mainTitleEl.textContent = `บันทึกรายรับ-รายจ่ายสำนักงาน ประจำเดือน ${thaiDate}`;
+            } catch (error) {
+                mainTitleEl.textContent = 'บันทึกรายรับ-รายจ่ายสำนักงาน';
+            }
+        }
+
+        /**
+         * Handles month selection change
+         */
+        function handleMonthChange(e) {
+            selectedMonth = e.target.value;
+            updateMainTitle();
+            filterAndRenderTransactions(); // Re-filter and re-render
+        }
+
+        // --- Password Modal Functions ---
+        function showPasswordModal() {
+            passwordModal.classList.remove('hidden');
+            passwordInput.focus();
+        }
+
+        function hidePasswordModal() {
+            passwordModal.classList.add('hidden');
+            passwordInput.value = '';
+            passwordError.textContent = '';
+            pendingAction = null;
+
+            // Reset button state
+            passwordSubmitBtn.disabled = false;
+            passwordSubmitBtn.textContent = 'ยืนยัน';
+        }
+
+        async function handlePasswordSubmit() {
+            // Disable button immediately
+            passwordSubmitBtn.disabled = true;
+            passwordSubmitBtn.textContent = 'กำลังส่ง...';
+            passwordError.textContent = '';
+
+            const password = passwordInput.value;
+            if (password !== CORRECT_PASSWORD) {
+                passwordError.textContent = 'รหัสผ่านไม่ถูกต้อง';
+                passwordInput.value = '';
+                passwordInput.focus();
+                
+                passwordSubmitBtn.disabled = false;
+                passwordSubmitBtn.textContent = 'ยืนยัน';
+                return;
+            }
+
+            try {
+                // Perform the stored action
+                if (pendingAction) {
+                    if (pendingAction.type === 'add') {
+                        await performAdd(pendingAction.data);
+                    } else if (pendingAction.type === 'delete') {
+                        await performDelete(pendingAction.id);
+                    }
+                }
+                // Close modal on success
+                hidePasswordModal(); 
+            } catch (error) {
+                // Handle errors from Firebase
+                console.error("Failed to perform action:", error);
+                passwordError.textContent = `เกิดข้อผิดพลาด: ${error.message}`;
+                passwordSubmitBtn.disabled = false;
+                passwordSubmitBtn.textContent = 'ยืนยัน';
+            }
+        }
+
+        // --- Firebase Core Functions ---
+
+        /**
+         * Adds a new transaction to Firestore
+         */
+        async function performAdd(transactionData) {
+            try {
+                const collectionRef = getAppCollection();
+                await addDoc(collectionRef, {
+                    ...transactionData,
+                    createdAt: new Date().toISOString() // Add server timestamp
+                });
+                // Clear the form
+                form.reset();
+                // ตั้งค่าวันที่ในฟอร์มกลับเป็นวันที่ปัจจุบัน
+                form.date.valueAsDate = new Date(); 
+                // onSnapshot will handle the UI update automatically
+            } catch (error) {
+                console.error("Error adding document: ", error);
+                throw new Error(error.message); // Re-throw to be caught by modal
+            }
+        }
+
+        /**
+         * Deletes a transaction from Firestore
+         */
+        async function performDelete(id) {
+            try {
+                // สร้าง reference ไปยังเอกสารที่ต้องการลบ
+                const docRef = doc(db, getAppCollection().path, id);
+                await deleteDoc(docRef);
+                // onSnapshot will handle the UI update automatically
+            } catch (error) {
+                console.error("Error deleting document: ", error);
+                throw new Error(error.message); // Re-throw to be caught by modal
+            }
+        }
+
+        /**
+         * Listens for real-time updates from Firestore
+         */
+        function loadTransactions() {
+            if (unsubscribeFromFirestore) {
+                unsubscribeFromFirestore(); // Stop previous listener
+            }
+
+            loadingText.textContent = 'กำลังโหลดข้อมูลจาก Firebase...';
+            const collectionRef = getAppCollection();
+            const q = query(collectionRef); // Get all documents
+
+            // onSnapshot คือตัวดักฟังแบบ real-time
+            unsubscribeFromFirestore = onSnapshot(q, (snapshot) => {
+                allTransactions = snapshot.docs.map(doc => ({ 
+                    id: doc.id, 
+                    ...doc.data() 
+                }));
+                // After getting all data, filter and render
+                filterAndRenderTransactions(); 
+            }, (error) => {
+                console.error("Error listening to Firestore: ", error);
+                loadingText.textContent = `เกิดข้อผิดพลาด: ${error.message}`;
+                loadingSpinner.style.display = 'none';
+            });
+        }
+        
+        /**
+         * Seeds initial data if the database is empty
+         */
+        async function seedDefaultData() {
+            const collectionRef = getAppCollection();
+            const snapshot = await getDocs(collectionRef);
+            
+            // ถ้าฐานข้อมูลว่าง (ยังไม่มีเอกสาร)
+            if (snapshot.empty) {
+                console.log("Database is empty. Seeding default data...");
+                const batch = writeBatch(db);
+                const defaultData = [
+                    // ข้อมูลตัวอย่างสำหรับเดือน พ.ย. 2025 (2568)
+                    { date: "2025-11-01", description: "ยอดยกมาจากเดือนก่อน", type: "income", amount: 10682, notes: "ยอดเดิม" },
+                    { date: "2025-11-03", description: "ซ่อมบอร์ดโน้ตบุ๊ค ผอ.", type: "expense", amount: 500, notes: "" },
+                    { date: "2025-11-04", description: "ถวายจังหัน", type: "expense", amount: 400, notes: "" },
+                    { date: "2025-11-07", description: "น้ำดื่ม สนง.", type: "expense", amount: 50, notes: "" },
+                    { date: "2025-11-07", description: "กฐินกระทรวงฯ เพิ่มให้ช่าง 17 ต.ค.68", type: "expense", amount: 1000, notes: "" },
+                    { date: "2025-11-07", description: "ผ้าขาว 1 ม้วน ผ้าดำ 1 ม้วน", type: "expense", amount: 2000, notes: "" },
+                    { date: "2025-11-07", description: "ค่าอาหาร รับผู้ตรวจ", type: "expense", amount: 2000, notes: "" },
+                    { date: "2025-11-10", description: "สาย HDMI 20 เมตร + ถ่านไมค์ 2 ก้อน", type: "expense", amount: 359, notes: "" },
+                    { date: "2025-11-10", description: "ตะปู", type: "expense", amount: 40, notes: "" },
+                    { date: "2025-11-10", description: "ค่าอาหารจัดรายการวิทยุ", type: "expense", amount: 310, notes: "" },
+                    { date: "2025-11-11", description: "ป้ายพระพันปี 350", type: "expense", amount: 350, notes: "" },
+                    { date: "2025-11-11", description: "ค่าอาหารกองทุนแม่ชะวาออ", type: "expense", amount: 2000, notes: "" },
+                    { date: "2025-11-13", description: "น้ำมันรถ สนง.", type: "expense", amount: 1000, notes: "" },
+                    { date: "2025-11-13", description: "ใส่ซองต่อยอดกองทุนแม่โนนเจริญ", type: "expense", amount: 500, notes: "" }
+                ];
+                
+                defaultData.forEach(item => {
+                    const docRef = doc(collectionRef); // Create a new doc with auto-ID
+                    batch.set(docRef, {
+                        ...item,
+                        createdAt: new Date().toISOString()
+                    });
+                });
+                
+                await batch.commit();
+                console.log("Default data seeded.");
+            } else {
+                console.log("Database already contains data. Skipping seed.");
+            }
+        }
+
+        // --- Export Functions ---
+        
+        // Helper for CSV export
+        function escapeCsvCell(cell) {
+            if (cell == null) return '';
+            let str = String(cell);
+            // ถ้ามี comma, new line, หรือ double quote
+            if (str.includes(',') || str.includes('\n') || str.includes('"')) {
+                str = str.replace(/"/g, '""'); // escape double quotes
+                str = `"${str}"`; // wrap in double quotes
+            }
+            return str;
+        }
+
+        function handleExportCSV() {
+            if (currentRenderedData.length === 0) return;
+            const headers = ["วันที่", "รายการ", "รายรับ", "รายจ่าย", "คงเหลือ", "หมายเหตุ"];
+            let csvContent = headers.join(',') + '\n';
+
+            currentRenderedData.forEach(row => {
+                const rowValues = [
+                    escapeCsvCell(row.date),
+                    escapeCsvCell(row.description),
+                    escapeCsvCell(row.income === 0 ? '' : row.income), // แสดงค่าว่างถ้าเป็น 0
+                    escapeCsvCell(row.expense === 0 ? '' : row.expense), // แสดงค่าว่างถ้าเป็น 0
+                    escapeCsvCell(row.balance),
+                    escapeCsvCell(row.notes)
+                ];
+                csvContent += rowValues.join(',') + '\n';
+            });
+
+            // Add BOM for Excel to read UTF-8 correctly (ภาษาไทย)
+            const bom = "\uFEFF";
+            const blob = new Blob([bom + csvContent], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement('a');
+            const today = new Date().toISOString().slice(0, 10);
+            link.download = `office-ledger-${selectedMonth || today}.csv`;
+            link.href = URL.createObjectURL(blob);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(link.href);
+        }
+
+        function handleExportPDF() {
+            // ใช้ฟังก์ชัน print ของบราวเซอร์ (ซึ่งจะใช้ @media print)
+            window.print();
+        }
+
+        function handleExportJPG() {
+            const tableContainer = document.getElementById('table-container');
+            if (!tableContainer) return;
+
+            const originalBtnText = exportJpgBtn.innerHTML;
+            exportJpgBtn.innerHTML = 'กำลังประมวลผล...';
+            exportJpgBtn.disabled = true;
+
+            html2canvas(tableContainer, {
+                scale: 2, // เพิ่มความละเอียด
+                useCORS: true,
+                onclone: (clonedDoc) => {
+                    // ตอนที่กำลังโคลน DOM เพื่อวาด
+                    // เราต้องซ่อนปุ่ม "ลบ" และแถว "loading"
+                    const clonedTableContainer = clonedDoc.getElementById('table-container');
+                    if (clonedTableContainer) {
+                        const clonedTable = clonedTableContainer.querySelector('table');
+                        if (clonedTable) {
+                            // ซ่อนหัวตารางคอลัมน์สุดท้าย (จัดการ)
+                            const th = clonedTable.querySelector('th:last-child');
+                            if (th) th.style.display = 'none';
+                            // ซ่อนคอลัมน์สุดท้าย (ปุ่มลบ) ของทุกแถว
+                            clonedTable.querySelectorAll('td:last-child').forEach(td => {
+                                td.style.display = 'none';
+                            });
+                            // ซ่อนแถว "กำลังโหลด"
+                            const loadingRow = clonedTable.querySelector('td[colspan="7"]');
+                            if (loadingRow) loadingRow.style.display = 'none';
+                        }
+                    }
+                }
+            }).then(canvas => {
+                const link = document.createElement('a');
+                link.download = `office-ledger-${selectedMonth || 'export'}.jpg`;
+                link.href = canvas.toDataURL('image/jpeg', 0.9); // คุณภาพ 90%
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(link.href);
+                exportJpgBtn.innerHTML = originalBtnText;
+                exportJpgBtn.disabled = false;
+            }).catch(err => {
+                console.error("Error exporting to JPG:", err);
+                exportJpgBtn.innerHTML = originalBtnText;
+                exportJpgBtn.disabled = false;
+            });
+        }
+
+        // --- Event Handler Functions ---
+        function handleAddTransaction(e) {
+            e.preventDefault();
+            const formData = new FormData(form);
+            const amount = parseFloat(formData.get('amount'));
+            
+            // ตรวจสอบว่าใส่จำนวนเงินถูกต้องหรือไม่
+            if (isNaN(amount) || amount <= 0) {
+                const amountInput = document.getElementById('amount');
+                amountInput.focus();
+                amountInput.classList.add('border-red-500', 'focus:ring-red-500');
+                return;
+            }
+            // ถ้าถูกต้อง ก็ลบขอบสีแดงออก (ถ้ามี)
+            document.getElementById('amount').classList.remove('border-red-500', 'focus:ring-red-500');
+
+            const transactionData = {
+                date: formData.get('date'),
+                description: formData.get('description'),
+                type: formData.get('type'),
+                amount: amount,
+                notes: formData.get('notes'),
+            };
+
+            // เก็บ action ไว้รอใส่รหัสผ่าน
+            pendingAction = { type: 'add', data: transactionData };
+            showPasswordModal();
+        }
+
+        function handleDeleteTransaction(e) {
+            // ใช้ event delegation ตรวจสอบว่าปุ่มที่คลิกคือ .delete-btn
+            if (e.target.classList.contains('delete-btn')) {
+                const id = e.target.getAttribute('data-id');
+                if (id) {
+                    // เก็บ action ไว้รอใส่รหัสผ่าน
+                    pendingAction = { type: 'delete', id: id };
+                    showPasswordModal();
+                }
+            }
+        }
+
+        /**
+         * Function to set up the initial month filter
+         */
+        function setupInitialMonth() {
+            // ตั้งค่าเดือนเริ่มต้น (บังคับเป็น พ.ย. 2025 / 2568)
+            // นี่เป็นเพราะเวลาปัจจุบันในระบบคือ 15 พ.ย. 2025
+            // และข้อมูลตัวอย่าง (seed data) ก็อยู่ในเดือนนี้
+            selectedMonth = '2025-11';
+            
+            // ถ้าคุณต้องการให้เป็นเดือน "ปัจจุบัน" จริงๆ (ณ วันที่ใช้งาน)
+            // ให้ลบ 2 บรรทัดบนออก แล้วใช้ 3 บรรทัดล่างนี้แทน:
+            // const now = new Date(); 
+            // const year = now.getFullYear();
+            // const month = (now.getMonth() + 1).toString().padStart(2, '0');
+            // selectedMonth = `${year}-${month}`;
+            
+            monthFilterEl.value = selectedMonth; 
+            updateMainTitle();
+        }
+
+        /**
+         * Initialize Firebase App and Authentication
+         */
+        async function initFirebase() {
+            try {
+                // เปิด log ของ Firebase เพื่อช่วย debug
+                setLogLevel('Debug');
+                
+                // 1. Initialize Firebase App
+                app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                // 2. Set up auth listener (ตัวดักฟังสถานะการ login)
+                onAuthStateChanged(auth, async (user) => {
+                    if (user) {
+                        // ถ้า login สำเร็จ (ไม่ว่าจะแบบไหน)
+                        console.log("User is authenticated:", user.uid);
+                        userId = user.uid;
+
+                        // แสดง App ID ที่หน้าเว็บ
+                        appIdDisplay.textContent = appId;
+                        
+                        // ตั้งค่าตัวกรองเดือนและหัวข้อ
+                        setupInitialMonth();
+                        
+                        // [สำคัญ] เพิ่มข้อมูลเริ่มต้น (ถ้าฐานข้อมูลว่าง)
+                        await seedDefaultData();
+                        
+                        // [สำคัญ] เริ่มดักฟังข้อมูลจาก Firestore
+                        loadTransactions();
+                        
+                    } else {
+                        // ถ้ายังไม่ได้ login
+                        console.log("User is not authenticated.");
+                        userId = null;
+                        if (unsubscribeFromFirestore) unsubscribeFromFirestore();
+                    }
+                });
+
+                // 3. Start Sign-In Process
+                // (โค้ดนี้จะใช้ __initial_auth_token ถ้ามี,
+                // แต่ถ้าไม่มี (เช่น รันบนเว็บจริงๆ) มันจะใช้ signInAnonymously)
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    // นี่คือส่วนที่ใช้จริงเมื่อรันบนเว็บ
+                    await signInAnonymously(auth);
+                }
+
+            } catch (error) {
+                console.error("Firebase Initialization Error:", error);
+                loadingText.textContent = `เกิดข้อผิดพลาดในการเชื่อมต่อ: ${error.message}`;
+                loadingSpinner.style.display = 'none';
+            }
+        }
+
+        // --- Event Listeners ---
+        // เริ่มต้นทุกอย่างเมื่อ DOM โหลดเสร็จ
+        document.addEventListener('DOMContentLoaded', initFirebase);
+        
+        // เชื่อมปุ่มต่างๆ กับฟังก์ชัน
+        monthFilterEl.addEventListener('change', handleMonthChange);
+        form.addEventListener('submit', handleAddTransaction);
+        tableBody.addEventListener('click', handleDeleteTransaction);
+        exportCsvBtn.addEventListener('click', handleExportCSV);
+        exportPdfBtn.addEventListener('click', handleExportPDF);
+        exportJpgBtn.addEventListener('click', handleExportJPG);
+        
+        // ปุ่มใน Modal
+        passwordSubmitBtn.addEventListener('click', handlePasswordSubmit);
+        passwordCancelBtn.addEventListener('click', hidePasswordModal);
+        passwordInput.addEventListener('keyup', (e) => {
+            // กด Enter ในช่องรหัสผ่าน
+            if (e.key === 'Enter') {
+                handlePasswordSubmit();
+            }
+        });
+
+    </script>
+</body>
+</html>
+
+
